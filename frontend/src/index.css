@@ -1,0 +1,6 @@
+/* Active Tailwind CSS (toutes les classes utilitaires : bg-..., flex, p-4, etc.) */
+@import "tailwindcss";
+
+body {
+  @apply bg-slate-50 text-slate-800 antialiased;
+}

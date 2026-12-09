@@ -1,0 +1,21 @@
+# Secrets (le modèle backend/.env.example, lui, est versionné)
+.env
+
+# Python / Django
+venv/
+__pycache__/
+*.pyc
+db.sqlite3
+
+# Node / Vite
+node_modules/
+dist/
+
+# Fichiers générés par des extensions de l'éditeur
+.github/modernize/
+.claude/
+
+# Système
+.DS_Store
+Thumbs.db
+*.log

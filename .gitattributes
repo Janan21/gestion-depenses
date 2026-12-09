@@ -1,0 +1,4 @@
+# Normalise les fins de ligne (LF dans le dépôt)
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
