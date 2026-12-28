@@ -1,0 +1,5 @@
+# Dépendances de DÉVELOPPEMENT et de CI (pas dans l'image de production)
+-r requirements.txt
+
+# Mesure de la couverture des tests (rapport coverage.xml pour SonarCloud)
+coverage==7.18.1

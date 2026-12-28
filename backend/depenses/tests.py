@@ -1,9 +1,11 @@
 from datetime import date
 from io import StringIO
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -660,3 +662,50 @@ class SeedDemoTests(APITestCase):
         with self.assertRaises(CommandError):
             self.lancer('--password', 'DemoMdp!2026')
         self.assertTrue(User.objects.get(username='demo').is_superuser)
+
+
+class InfrastructureTests(APITestCase):
+    """Endpoints techniques utilisés par Kubernetes et Prometheus."""
+
+    def test_health_ok_quand_la_base_repond(self):
+        reponse = self.client.get('/health/')
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json(), {'status': 'ok', 'database': 'ok'})
+
+    def test_health_503_quand_la_base_est_injoignable(self):
+        # On simule une panne MySQL : la création du curseur lève une erreur
+        with mock.patch('config.sante.connection') as connexion:
+            connexion.cursor.side_effect = OperationalError('MySQL injoignable')
+            with self.assertLogs('config.sante', level='ERROR'):
+                reponse = self.client.get('/health/')
+        self.assertEqual(reponse.status_code, 503)
+        self.assertEqual(reponse.json()['database'], 'injoignable')
+
+    def test_health_live_ne_depend_pas_de_la_base(self):
+        with mock.patch('config.sante.connection') as connexion:
+            connexion.cursor.side_effect = OperationalError('MySQL injoignable')
+            reponse = self.client.get('/health/live/')
+        self.assertEqual(reponse.status_code, 200)
+
+    def test_health_sans_jeton_et_get_uniquement(self):
+        # Pas d'authentification (les sondes n'envoient pas de jeton)…
+        self.assertEqual(self.client.get('/health/').status_code, 200)
+        # … mais seules les lectures sont acceptées
+        self.assertEqual(self.client.post('/health/').status_code, 405)
+
+    def test_metrics_expose_les_compteurs_prometheus(self):
+        self.client.get('/health/')
+        reponse = self.client.get('/metrics')
+        self.assertEqual(reponse.status_code, 200)
+        contenu = reponse.content.decode()
+        self.assertIn('django_http_requests_total_by_method_total', contenu)
+        self.assertIn('django_db_execute_total', contenu)  # moteur MySQL instrumenté
+
+    def test_lecture_des_variables_d_environnement(self):
+        from config.settings import env_bool, env_liste
+
+        with mock.patch.dict('os.environ', {'X_BOOL': 'True', 'X_LISTE': ' a.com, ,b.com '}):
+            self.assertTrue(env_bool('X_BOOL'))
+            self.assertEqual(env_liste('X_LISTE'), ['a.com', 'b.com'])
+        self.assertFalse(env_bool('X_ABSENTE'))  # absent => valeur par défaut
+        self.assertEqual(env_liste('X_ABSENTE', 'x,y'), ['x', 'y'])

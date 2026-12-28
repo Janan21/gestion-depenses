@@ -24,21 +24,45 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+# ---------------------------------------------------------------------------
+# Lecture des variables d'environnement
+# ---------------------------------------------------------------------------
+# Toute la configuration qui change d'un environnement à l'autre (local, recette,
+# production) est lue ici. En local elle vient de backend/.env ; en conteneur,
+# Kubernetes la fournit (ConfigMap pour les valeurs normales, Secret pour les secrets).
 
-# SECURITY WARNING: keep the secret key used in production secret!
-# La clé secrète est lue dans backend/.env (jamais dans le code versionné)
+
+def env_bool(nom, defaut=False):
+    """Lit une variable booléenne : "True", "1", "oui"… => True."""
+    valeur = os.environ.get(nom)
+    if valeur is None:
+        return defaut
+    return valeur.strip().lower() in ('1', 'true', 'yes', 'oui', 'on')
+
+
+def env_liste(nom, defaut=''):
+    """Lit une liste séparée par des virgules : "a.com, b.com" => ['a.com', 'b.com']."""
+    valeur = os.environ.get(nom, defaut)
+    return [element.strip() for element in valeur.split(',') if element.strip()]
+
+
+# Clé secrète : obligatoire, jamais dans le code versionné
 SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ImproperlyConfigured(
         "SECRET_KEY manquante : ajoutez-la dans backend/.env (voir .env.example)."
     )
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Mode debug : désactivé par défaut (sécurisé), à activer seulement en local
+DEBUG = env_bool('DEBUG', False)
 
-ALLOWED_HOSTS = []
+# Noms de domaine autorisés à joindre l'API (ex. "depenses.exemple.com")
+ALLOWED_HOSTS = env_liste('ALLOWED_HOSTS', 'localhost,127.0.0.1')
+
+# Dans Kubernetes, les sondes (/health/) et Prometheus (/metrics) appellent le pod
+# directement par son adresse IP : on l'autorise si elle est fournie (POD_IP).
+if os.environ.get('POD_IP'):
+    ALLOWED_HOSTS.append(os.environ['POD_IP'])
 
 
 # Application definition
@@ -54,12 +78,15 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'corsheaders',
+    'django_prometheus',  # métriques Prometheus sur /metrics
     # Apps du projet
     'depenses',
 ]
 
 MIDDLEWARE = [
-    'corsheaders.middleware.CorsMiddleware',  # doit être en tête
+    # Prometheus : le middleware "Before" doit être le tout premier…
+    'django_prometheus.middleware.PrometheusBeforeMiddleware',
+    'corsheaders.middleware.CorsMiddleware',  # doit être avant CommonMiddleware
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -67,6 +94,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # … et le middleware "After" le tout dernier (il mesure la durée des requêtes)
+    'django_prometheus.middleware.PrometheusAfterMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -94,12 +123,18 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'gestion_depenses',
-        'USER': 'root',
+        # Moteur MySQL "instrumenté" : identique au moteur Django, mais il compte
+        # aussi les requêtes SQL et les erreurs pour Prometheus.
+        'ENGINE': 'django_prometheus.db.backends.mysql',
+        'NAME': os.environ.get('DB_NAME', 'gestion_depenses'),
+        'USER': os.environ.get('DB_USER', 'root'),
         'PASSWORD': os.environ.get('DB_PASSWORD', ''),
-        'HOST': 'localhost',
-        'PORT': '3306',
+        'HOST': os.environ.get('DB_HOST', 'localhost'),
+        'PORT': os.environ.get('DB_PORT', '3306'),
+        # Garde la connexion ouverte 60 s au lieu d'en ouvrir une par requête
+        'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+        # Vérifie qu'une connexion réutilisée est encore valide avant de s'en servir
+        'CONN_HEALTH_CHECKS': True,
         'OPTIONS': {
             'charset': 'utf8mb4',
             'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
@@ -128,12 +163,14 @@ SIMPLE_JWT = {
 }
 
 
-# CORS : autoriser le frontend Vite
+# CORS : adresses du frontend autorisées à appeler l'API depuis le navigateur.
+# Inutile en production si le frontend et l'API sont servis sur le même domaine.
 
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-]
+CORS_ALLOWED_ORIGINS = env_liste(
+    'CORS_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173'
+)
+# Origines HTTPS de confiance pour les formulaires (interface /admin/ derrière HTTPS)
+CSRF_TRUSTED_ORIGINS = env_liste('CSRF_TRUSTED_ORIGINS')
 # Permet au frontend de lire le nom du fichier lors de l'export CSV
 CORS_EXPOSE_HEADERS = ['Content-Disposition']
 
@@ -173,6 +210,25 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+# Dossier où "collectstatic" rassemble les fichiers statiques (image Docker)
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+
+# Logs : tout est écrit sur la sortie standard (stdout).
+# C'est la convention des conteneurs : Kubernetes récupère cette sortie,
+# et Loki la collecte pour l'afficher dans Grafana.
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {'format': '{asctime} {levelname} {name} : {message}', 'style': '{'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+    },
+    'root': {'handlers': ['console'], 'level': os.environ.get('LOG_LEVEL', 'INFO')},
+}
 
 
 # Email

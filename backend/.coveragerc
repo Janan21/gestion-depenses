@@ -1,0 +1,26 @@
+# Configuration de coverage.py (mesure de la couverture des tests)
+# Utilisation (depuis backend/) :
+#   coverage run manage.py test depenses
+#   coverage report          -> résumé dans le terminal
+#   coverage xml             -> coverage.xml, lu par SonarCloud
+
+[run]
+source = .
+# Chemins relatifs dans le rapport : indispensable pour que SonarCloud
+# retrouve les fichiers quand le rapport est produit dans la CI.
+relative_files = True
+omit =
+    venv/*
+    */migrations/*
+    manage.py
+    config/asgi.py
+    config/wsgi.py
+    gunicorn.conf.py
+    depenses/tests.py
+
+[report]
+show_missing = True
+skip_covered = False
+
+[xml]
+output = coverage.xml

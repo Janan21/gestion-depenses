@@ -69,10 +69,11 @@ Application web pour suivre ses dépenses au quotidien, les classer par catégor
 
 | Partie | Technologies |
 |---|---|
-| **Backend** | Python, Django 6, Django REST Framework, SimpleJWT, django-cors-headers, python-dotenv |
+| **Backend** | Python, Django 6.0, Django REST Framework, SimpleJWT, django-cors-headers, python-dotenv |
+| **Production** | gunicorn (serveur web), django-prometheus (métriques sur `/metrics`), sondes `/health/` |
 | **Base de données** | MySQL 8.4 (connecteur PyMySQL) |
 | **Frontend** | React 19, Vite, Tailwind CSS 4, React Router, Axios, Recharts |
-| **Qualité** | Tests d'API Django (`APITestCase`), Oxlint |
+| **Qualité** | Tests d'API Django (`APITestCase`) + coverage, Oxlint |
 
 ---
 
@@ -81,13 +82,17 @@ Application web pour suivre ses dépenses au quotidien, les classer par catégor
 ```
 gestion-depenses/
 ├── backend/                  # API Django
-│   ├── config/               # Paramètres du projet (settings, urls)
+│   ├── config/               # Paramètres (settings, urls) et sondes de santé (sante.py)
 │   ├── depenses/             # Application : modèles, API, statistiques, tests
 │   │   └── management/commands/seed_demo.py
-│   ├── .env.example          # Modèle du fichier de configuration
+│   ├── .env.example          # Modèle des variables d'environnement
+│   ├── .coveragerc           # Configuration de la couverture de tests
+│   ├── gunicorn.conf.py      # Configuration du serveur de production
 │   ├── manage.py
-│   └── requirements.txt
+│   ├── requirements.txt      # Dépendances de production
+│   └── requirements-dev.txt  # + outils de développement et de CI
 ├── frontend/                 # Application React
+│   ├── .env.example          # Variable VITE_API_URL
 │   └── src/
 │       ├── api/              # Client Axios (JWT + rafraîchissement auto)
 │       ├── components/       # Composants réutilisables et graphiques
@@ -123,7 +128,7 @@ Créez la base dans un client MySQL (MySQL Workbench ou la ligne de commande `my
 CREATE DATABASE gestion_depenses CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-> Le projet se connecte avec l'utilisateur `root` sur `localhost:3306`. Ces valeurs se modifient dans `backend/config/settings.py`.
+> Par défaut, le projet se connecte avec l'utilisateur `root` sur `localhost:3306`. Ces valeurs se modifient dans `backend/.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`).
 
 ### 2. Backend (Django)
 
@@ -141,22 +146,33 @@ python -m venv venv
 **b. Installer les dépendances**
 
 ```powershell
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
-**c. Configurer les secrets**
+> `requirements.txt` contient les dépendances de **production** (celles de l'image Docker). `requirements-dev.txt` y ajoute les outils de développement, comme coverage.
 
-Copiez le modèle puis remplissez le fichier `.env` :
+**c. Configurer les variables d'environnement**
+
+Toute la configuration qui change d'un environnement à l'autre (local, recette, production) est lue dans des variables d'environnement. En local, elles viennent du fichier `backend/.env`. Copiez le modèle puis remplissez-le :
 
 ```powershell
 Copy-Item .env.example .env            # macOS/Linux : cp .env.example .env
 ```
 
-| Variable | Rôle |
-|---|---|
-| `DB_PASSWORD` | Mot de passe de l'utilisateur MySQL `root` |
-| `SECRET_KEY` | Clé secrète Django (voir la commande ci-dessous) |
-| `DEMO_PASSWORD` | *(optionnel)* mot de passe du compte de démo |
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `SECRET_KEY` | 🔒 Clé secrète Django (obligatoire, voir la commande ci-dessous) | — |
+| `DEBUG` | Mode debug : `True` en local **uniquement** | `False` |
+| `ALLOWED_HOSTS` | Domaines autorisés, séparés par des virgules | `localhost,127.0.0.1` |
+| `CORS_ALLOWED_ORIGINS` | Adresses du frontend autorisées (CORS) | `http://localhost:5173,http://127.0.0.1:5173` |
+| `CSRF_TRUSTED_ORIGINS` | Origines HTTPS de confiance pour `/admin/` | *(vide)* |
+| `DB_HOST` / `DB_PORT` | Serveur MySQL | `localhost` / `3306` |
+| `DB_NAME` / `DB_USER` | Base et utilisateur MySQL | `gestion_depenses` / `root` |
+| `DB_PASSWORD` | 🔒 Mot de passe MySQL | *(vide)* |
+| `LOG_LEVEL` | Niveau des logs | `INFO` |
+| `DEMO_PASSWORD` | 🔒 *(optionnel)* mot de passe du compte de démo | *(généré)* |
+
+🔒 = secret : dans Kubernetes, il sera fourni par un *Secret*, jamais écrit dans le code ni dans Git.
 
 Pour générer une `SECRET_KEY` :
 
@@ -173,7 +189,7 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-L'API répond sur <http://localhost:8000/api/>.
+L'API répond sur <http://localhost:8000/api/>. Pour vérifier qu'elle fonctionne, ouvrez <http://localhost:8000/health/>.
 
 *Facultatif :* créez un compte administrateur avec `python manage.py createsuperuser`. L'interface d'administration est ensuite disponible sur <http://localhost:8000/admin/>.
 
@@ -188,6 +204,8 @@ npm run dev
 ```
 
 L'application s'ouvre sur <http://localhost:5173>. Créez un compte, ou utilisez le compte de démonstration ci-dessous.
+
+L'adresse de l'API se règle avec la variable `VITE_API_URL` (voir `frontend/.env.example`). Elle vaut `http://127.0.0.1:8000/api` si rien n'est défini. Vite l'intègre **au moment du build**. Dans l'image Docker, on utilisera `/api` : le frontend et l'API sont alors servis sur le même domaine.
 
 | Commande | Rôle |
 |---|---|
@@ -213,11 +231,16 @@ Si l'option `--password` est absente, la commande utilise `DEMO_PASSWORD` du fic
 
 ## Tests
 
-Le backend contient 58 tests d'API : authentification, CRUD, isolation entre utilisateurs, statistiques, budgets, export CSV, profil et données de démo.
+Le backend contient 64 tests : authentification, CRUD, isolation entre utilisateurs, statistiques, budgets, export CSV, profil, données de démo, sondes de santé et métriques.
 
 ```powershell
 cd backend
-python manage.py test depenses
+python manage.py test depenses            # lancer les tests
+
+# Avec mesure de la couverture du code :
+coverage run manage.py test depenses
+coverage report                           # résumé dans le terminal
+coverage xml                              # rapport coverage.xml (lu par SonarCloud)
 ```
 
 > Django crée une base de test temporaire : l'utilisateur MySQL doit avoir le droit de créer des bases.
@@ -243,6 +266,14 @@ Toutes les routes, sauf l'inscription et la connexion, exigent l'en-tête `Autho
 | GET | `/api/stats/par-categorie/?mois=AAAA-MM` | Répartition par catégorie |
 | GET | `/api/stats/evolution/` | Total des 6 derniers mois |
 | GET | `/api/stats/budgets/?mois=AAAA-MM` | Consommation des budgets |
+
+**Routes techniques** (sans authentification, pour Kubernetes et Prometheus) :
+
+| Méthode | Route | Description |
+|---|---|---|
+| GET | `/health/` | Sonde *readiness* : 200 si la base répond, 503 sinon |
+| GET | `/health/live/` | Sonde *liveness* : 200 si le processus répond |
+| GET | `/metrics` | Métriques Prometheus (requêtes HTTP, durées, requêtes SQL…) |
 
 ---
 

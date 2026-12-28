@@ -1,6 +1,12 @@
 import axios from 'axios'
 
-export const API_URL = 'http://127.0.0.1:8000/api'
+// Adresse de l'API, lue dans la variable VITE_API_URL (voir frontend/.env.example).
+// Vite remplace cette valeur AU MOMENT DU BUILD (npm run dev / npm run build).
+// - en local      : non définie => API Django locale sur le port 8000
+// - en conteneur  : "/api" (adresse relative) => même domaine que le frontend,
+//   l'Ingress Kubernetes redirige /api vers le backend. Une seule image
+//   Docker sert ainsi tous les environnements, sans CORS.
+export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api'
 
 // ---------------------------------------------------------------------------
 // Jetons JWT stockés dans le localStorage du navigateur
