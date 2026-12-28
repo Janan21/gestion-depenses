@@ -23,6 +23,7 @@ Application web pour suivre ses dépenses au quotidien, les classer par catégor
 - [Compte de démonstration](#compte-de-démonstration)
 - [Tests](#tests)
 - [API](#api)
+- [Branches et contribution](#branches-et-contribution)
 - [Captures d'écran](#captures-décran)
 
 ---
@@ -110,7 +111,7 @@ Les commandes ci-dessous sont écrites pour **Windows (PowerShell)**. Sous macOS
 - [Git](https://git-scm.com/)
 
 ```powershell
-git clone <url-du-depot> gestion-depenses
+git clone https://github.com/Janan21/gestion-depenses.git
 cd gestion-depenses
 ```
 
@@ -242,6 +243,37 @@ Toutes les routes, sauf l'inscription et la connexion, exigent l'en-tête `Autho
 | GET | `/api/stats/par-categorie/?mois=AAAA-MM` | Répartition par catégorie |
 | GET | `/api/stats/evolution/` | Total des 6 derniers mois |
 | GET | `/api/stats/budgets/?mois=AAAA-MM` | Consommation des budgets |
+
+---
+
+## Branches et contribution
+
+Le dépôt suit un modèle **Git Flow simplifié** :
+
+| Branche | Rôle | Reçoit du code depuis |
+|---|---|---|
+| `main` | **Production** : version stable, déployée en production | `develop` (et `hotfix/*` en urgence) |
+| `develop` | **Recette** : intégration et tests avant la mise en production | `feature/*` |
+| `feature/<nom>` | Développement d'une fonctionnalité | — (créée depuis `develop`) |
+| `hotfix/<nom>` | Correction urgente en production | — (créée depuis `main`) |
+
+`main` et `develop` sont **protégées** : on ne pousse jamais dessus directement. Tout passe par une *pull request*, et la CI doit être verte avant la fusion.
+
+**Développer une fonctionnalité :**
+
+```powershell
+git switch develop
+git pull                                # récupérer la dernière version
+git switch -c feature/export-pdf        # créer la branche de travail
+# ... coder, puis :
+git add .
+git commit -m "feat: export des dépenses en PDF"
+git push -u origin feature/export-pdf
+```
+
+Sur GitHub, ouvrez une pull request **`feature/export-pdf` → `develop`**. Une fois la recette validée, ouvrez une pull request **`develop` → `main`** pour mettre en production.
+
+Les messages de commit suivent la convention [Conventional Commits](https://www.conventionalcommits.org/fr/) : `feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`…
 
 ---
 

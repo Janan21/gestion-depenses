@@ -11,9 +11,10 @@ db.sqlite3
 node_modules/
 dist/
 
-# Fichiers générés par des extensions de l'éditeur
+# Fichiers locaux de l'éditeur et des assistants (non versionnés)
 .github/modernize/
 .claude/
+CLAUDE.md
 
 # Système
 .DS_Store
