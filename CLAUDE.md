@@ -1,21 +1,39 @@
-# Gestion des dépenses personnelles (PFA)
+# Gestion des dépenses personnelles (PFA + projet DevOps EMSI)
 
-Projet de fin d'année réalisé seule.
+Projet réalisé seule, qui sert à deux évaluations :
+1. **PFA** : l'application web (Django + React) — terminée.
+2. **Projet DevOps individuel EMSI** : industrialiser cette application
+   (CI/CD, Infrastructure as Code, cloud, monitoring). Le projet est présenté en **soutenance**.
 
-## Stack
+## Stack applicative
 
 - **Backend** : Django 6 + Django REST Framework + SimpleJWT, dans `backend/`
-  - venv : `backend/venv`
+  - venv : `backend/venv` ; dépendances : `backend/requirements.txt`
   - projet Django : `config` ; app : `depenses`
 - **Base de données** : MySQL 8.4, base `gestion_depenses` (utilisateur `root`)
-  - mot de passe dans `backend/.env` (`DB_PASSWORD`), chargé avec python-dotenv dans `config/settings.py`
-  - `.env` est ignoré par Git (`.gitignore` à la racine)
-- **Frontend** : React + Vite dans `frontend/` (axios, react-router-dom, recharts)
+  - secrets dans `backend/.env` (`DB_PASSWORD`, `SECRET_KEY`, `DEMO_PASSWORD` optionnel), chargés avec python-dotenv dans `config/settings.py`
+  - `.env` est ignoré par Git ; le modèle versionné est `backend/.env.example`
+- **Frontend** : React 19 + Vite + Tailwind dans `frontend/` (axios, react-router-dom, recharts)
+
+## Stack DevOps (cible)
+
+| Domaine | Outils |
+|---|---|
+| Code & CI/CD | GitHub + GitHub Actions |
+| Registre d'images | GHCR (GitHub Container Registry) |
+| Qualité du code | SonarCloud |
+| Sécurité (DevSecOps) | Gitleaks (secrets), Bandit (code Python), Trivy (images et dépendances) |
+| Conteneurs | Docker |
+| Déploiement | Helm sur K3s (Kubernetes léger) |
+| Infrastructure as Code | Terraform (création des ressources Azure) + Ansible (configuration des VM) |
+| Cloud | Azure |
+| Monitoring | Prometheus (métriques) + Grafana (tableaux de bord) + Loki (logs) + Alertmanager (alertes) |
 
 ## Conventions
 
 - Monnaie : **DH**
 - Langue de l'interface : **français**
+- Git : branche principale `main` ; messages de commit en français
 
 ## Commandes utiles (PowerShell)
 
@@ -30,11 +48,18 @@ python manage.py seed_demo        # compte "demo" + 3 mois de dépenses (mot de 
 
 # Frontend (depuis frontend/)
 npm run dev                       # http://localhost:5173
+npm run build
+npm run lint                      # oxlint
 ```
 
 ## Règles de travail
 
-- Code simple et commenté en français.
-- Une étape à la fois.
-- Expliquer brièvement ce qui est fait à chaque étape.
-- Ne jamais mettre de mot de passe (ou autre secret) en dur dans le code : toujours passer par `backend/.env`.
+- **Une étape à la fois** : ne pas enchaîner plusieurs briques DevOps sans validation.
+- **Expliquer chaque choix simplement** (pourquoi cet outil, ce qu'il apporte, quelle alternative) :
+  l'explication doit pouvoir être reprise telle quelle en soutenance.
+- Code et fichiers de configuration simples et commentés en français.
+- **Aucun secret dans le code ni dans Git** : `backend/.env` en local ; secrets GitHub Actions,
+  secrets Kubernetes ou variables Terraform sensibles pour la CI/CD et le cloud.
+  Ne jamais afficher le contenu d'un `.env` ou d'un secret.
+- **À la fin de chaque étape, proposer un message de commit** (en français), sans committer
+  sauf demande explicite.
